@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "purpose": "zero-shot LM-eval of the 25% removal-rule and random-mask models (near-uniform precision)",
+  "reference_bitwidth": 3,
+  "levels": [
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "replay_plan": "thesis_results/exact_replay_plan_125/replay_plan.json",
+  "bi_scores_file": "results/exact_replays/replay_20261008/block_influence_scores.json",
+  "sources": {},
+  "jobs": [
+    {
+      "id": "h25_late_layer_nu",
+      "tier": "L",
+      "rq": "RQ1",
+      "purpose": "heuristic mask + near-uniform precision",
+      "mask": {
+        "rule": "late_layer",
+        "k_attn": 8,
+        "k_mlp": 8,
+        "seed": 0
+      },
+      "precision": "quantized",
+      "bits": {
+        "rule": "near_uniform",
+        "order": "spread"
+      },
+      "repair": {
+        "scope": "none",
+        "seed": 0
+      },
+      "removed": [
+        8,
+        8
+      ],
+      "static_deficits": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "h25_late_layer_keep_last_nu",
+      "tier": "L",
+      "rq": "RQ1",
+      "purpose": "heuristic mask + near-uniform precision",
+      "mask": {
+        "rule": "late_layer_keep_last",
+        "k_attn": 8,
+        "k_mlp": 8,
+        "seed": 0
+      },
+      "precision": "quantized",
+      "bits": {
+        "rule": "near_uniform",
+        "order": "spread"
+      },
+      "repair": {
+        "scope": "none",
+        "seed": 0
+      },
+      "removed": [
+        8,
+        8
+      ],
+      "static_deficits": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "h25_random_s0_nu",
+      "tier": "L",
+      "rq": "RQ1",
+      "purpose": "heuristic mask + near-uniform precision",
+      "mask": {
+        "rule": "random",
+        "k_attn": 8,
+        "k_mlp": 8,
+        "seed": 0
+      },
+      "precision": "quantized",
+      "bits": {
+        "rule": "near_uniform",
+        "order": "spread"
+      },
+      "repair": {
+        "scope": "none",
+        "seed": 0
+      },
+      "removed": [
+        8,
+        8
+      ],
+      "static_deficits": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "h25_random_s1_nu",
+      "tier": "L",
+      "rq": "RQ1",
+      "purpose": "heuristic mask + near-uniform precision",
+      "mask": {
+        "rule": "random",
+        "k_attn": 8,
+        "k_mlp": 8,
+        "seed": 1
+      },
+      "precision": "quantized",
+      "bits": {
+        "rule": "near_uniform",
+        "order": "spread"
+      },
+      "repair": {
+        "scope": "none",
+        "seed": 0
+      },
+      "removed": [
+        8,
+        8
+      ],
+      "static_deficits": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "h25_random_s2_nu",
+      "tier": "L",
+      "rq": "RQ1",
+      "purpose": "heuristic mask + near-uniform precision",
+      "mask": {
+        "rule": "random",
+        "k_attn": 8,
+        "k_mlp": 8,
+        "seed": 2
+      },
+      "precision": "quantized",
+      "bits": {
+        "rule": "near_uniform",
+        "order": "spread"
+      },
+      "repair": {
+        "scope": "none",
+        "seed": 0
+      },
+      "removed": [
+        8,
+        8
+      ],
+      "static_deficits": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "h25_bi_score_nu",
+      "tier": "L",
+      "rq": "RQ1",
+      "purpose": "heuristic mask + near-uniform precision",
+      "mask": {
+        "rule": "bi_score",
+        "k_attn": 8,
+        "k_mlp": 8,
+        "seed": 0
+      },
+      "precision": "quantized",
+      "bits": {
+        "rule": "near_uniform",
+        "order": "spread"
+      },
+      "repair": {
+        "scope": "none",
+        "seed": 0
+      },
+      "removed": [
+        8,
+        8
+      ],
+      "static_deficits": [
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

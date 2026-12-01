@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-from evo_exact_replay import build_candidate, select_jobs
+from evo_exact_replay import block_influence_scores, build_candidate, select_jobs
 from evo_joint_attribution import (
     build_depth_module_names,
     initialize_model_quant_state,
@@ -45,6 +45,7 @@ from evo_joint_attribution import (
 )
 from evo_joint_search import apply_joint_state, load_drop_state
 from src.common_utils import fix_seed
+from src.data_utils import get_data
 from src.compression_budget import uniform_quantization_target_cost
 from src.exact_lmeval import (
     check_settings,
@@ -78,6 +79,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--attn_implementation", default="sdpa", choices=["eager", "sdpa", "flash_attention_2"])
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--calibration_data", default="fineweb_edu")
+    parser.add_argument("--calibration_tokens", type=int, default=524288)
+    parser.add_argument("--calibration_sequence_length", type=int, default=8192)
+    parser.add_argument("--bi_tokens", type=int, default=131072, help="Calibration tokens for block-influence scores.")
+    parser.add_argument(
+        "--bi_scores_file", default=None,
+        help="Reuse recorded block-influence scores (block_influence_scores.json of a replay run) for jobs with the "
+        "bi_score rule; without it the scores are recomputed on the dense model like in evo_exact_replay.py.")
     parser.add_argument("--dry_run", action="store_true", help="Build and validate candidates, no evaluation.")
     parser.add_argument(
         "--allow_repair",
@@ -176,6 +185,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         "model": model, "grouped_layer_names": grouped, "sources": sources,
         "num_layers": len(layers), "cost_kwargs": cost_kwargs, "target_cost_bits": target,
     }
+    if any(job["mask"].get("rule") == "bi_score" for job in pending):
+        scores_path = output_dir / "block_influence_scores.json"
+        if args.bi_scores_file:
+            ctx["bi_scores"] = json.loads(Path(args.bi_scores_file).read_text(encoding="utf-8"))["scores"]
+            scores_path.write_text(Path(args.bi_scores_file).read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            subset, used = [], 0
+            for sample in get_data(args.calibration_data, args.calibration_tokens,
+                                   args.calibration_sequence_length, _tokenizer, train=True):
+                if used >= args.bi_tokens:
+                    break
+                subset.append(sample)
+                used += sample.numel()
+            ctx["bi_scores"] = block_influence_scores(model, layers, subset)
+            scores_path.write_text(
+                json.dumps({"tokens": used, "scores": ctx["bi_scores"]}, indent=2) + "\n", encoding="utf-8")
     lm = None if args.dry_run else make_lm(model, args)
 
     for job in pending:

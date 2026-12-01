@@ -167,18 +167,65 @@ def build_independent_plan(root: Path) -> dict[str, Any]:
     }
 
 
+HEURISTIC_JOBS = ["h25_late_layer_nu", "h25_late_layer_keep_last_nu", "h25_random_s0_nu",
+                  "h25_random_s1_nu", "h25_random_s2_nu", "h25_bi_score_nu"]
+BI_SCORES_FILE = "results/exact_replays/replay_20261008/block_influence_scores.json"
+
+
+def build_heuristic_plan(root: Path) -> dict[str, Any]:
+    """The six 25% removal-rule / random-mask models with near-uniform precision.
+
+    Jobs are copied verbatim from the replay plan (same masks, bit-width rule, no
+    repair). The block-influence mask is built from the scores recorded by the
+    replay run (``BI_SCORES_FILE``); pass the same file as ``--bi_scores_file``.
+    """
+    from src.exact_replay import heuristic_mask, score_mask
+
+    replay_plan = json.loads((root / REPLAY_PLAN_125).read_text(encoding="utf-8"))
+    by_id = {entry["id"]: entry for entry in replay_plan["jobs"]}
+    scores = json.loads((root / BI_SCORES_FILE).read_text(encoding="utf-8"))["scores"]
+    groups = size_groups(mistral_module_sizes())
+    jobs = []
+    for job_id in HEURISTIC_JOBS:
+        entry = json.loads(json.dumps(by_id[job_id]))
+        entry["tier"] = "L"
+        spec = entry["mask"]
+        if spec["rule"] == "bi_score":
+            drop = score_mask(scores, int(spec["k_attn"]), int(spec["k_mlp"]))
+        else:
+            drop = heuristic_mask(spec["rule"], 32, int(spec["k_attn"]), int(spec["k_mlp"]), int(spec.get("seed", 0)))
+        entry["removed"] = [sum(drop["attn"]), sum(drop["mlp"])]
+        bits, _ = build_replay_bits(entry, drop, {}, groups)
+        entry["static_deficits"] = level_deficits(groups, bits, drop)
+        if any(entry["static_deficits"]):
+            raise ValueError(f"{job_id} would need repair: {entry['static_deficits']}")
+        jobs.append(entry)
+    return {
+        "version": 1,
+        "purpose": "zero-shot LM-eval of the 25% removal-rule and random-mask models (near-uniform precision)",
+        "reference_bitwidth": 3,
+        "levels": [2, 3, 4, 5, 6],
+        "replay_plan": REPLAY_PLAN_125,
+        "bi_scores_file": BI_SCORES_FILE,
+        "sources": {},
+        "jobs": jobs,
+    }
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo_root", default=str(REPO_ROOT))
     parser.add_argument("--output_dir", required=True)
     parser.add_argument("--include_variants", action="store_true",
                         help="Also add the RQ2 variants (IA, DW, P4, LX); not part of the default 11 models.")
-    parser.add_argument("--set", default="fullspace", choices=["fullspace", "independent", "sequential"],
+    parser.add_argument("--set", default="fullspace", choices=["fullspace", "independent", "sequential", "heuristic"],
                         help="independent: the six independent compositions of the replay batches; "
                              "sequential: the six frozen-mask sequential finals.")
     args = parser.parse_args(argv)
     if args.set == "independent":
         plan = build_independent_plan(Path(args.repo_root))
+    elif args.set == "heuristic":
+        plan = build_heuristic_plan(Path(args.repo_root))
     elif args.set == "sequential":
         plan = build_sequential_plan(Path(args.repo_root))
     else:
