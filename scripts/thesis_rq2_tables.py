@@ -46,8 +46,8 @@ LEDGER_CONDITION = {
 }
 VARIANT_LABEL = {
     "E3": "Standard (E3)", "IA": "Interaction-aware (IA)", "DW": "Warm start (DW)",
-    "P4": "Population (P4)", "LX": "Local-exchange crossover (LX)",
-    "AO": "Active-only mutation (AO)", "LB": "Layer-bundle crossover (LB)",
+    "P4": "Population (P4)", "LX": "Local exchange (LX)",
+    "AO": "Active-only (AO)", "LB": "Layer bundle (LB)",
 }
 # Order of the variants in the tables: mutation, initialization, population, crossover.
 VARIANTS = ("E3", "AO", "IA", "DW", "P4", "LX", "LB")
@@ -382,6 +382,41 @@ def table_screening(out):
     write(out, "tab_screening.tex", "\n".join(lines) + "\n")
 
 
+SWEEP = REPO / "thesis_results/crossover_sweep_g20_summary.csv"
+SWEEP_TYPES = (("component", "Component"), ("layer_bundle", "Layer bundle"), ("local_exchange", "Local exchange"))
+SWEEP_P = ("0.1", "0.25", "0.5", "0.75", "1.0")
+
+
+def table_crossover_sweep(out):
+    """Screening sweep of crossover type and probability (P = 4, G = 20), population SD over seeds."""
+    rows = list(csv.DictReader(SWEEP.open(encoding="utf-8")))
+    by: dict[tuple[str, str], list[float]] = {}
+    for r in rows:
+        key = ("none", "0") if float(r["crossover_probability"]) == 0 else (r["crossover_type"], str(float(r["crossover_probability"])))
+        by.setdefault(key, []).append(float(r["wikitext2_ppl"]))
+    base = by[("none", "0")]
+    lines = [
+        r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
+        r"& \multicolumn{5}{c}{Crossover probability $p_{\mathrm{c}}$} \\", r"\cmidrule(l){2-6}",
+        "Operator & " + " & ".join(f"${p}$" for p in SWEEP_P) + r" \\", r"\midrule",
+    ]
+    for key, label in SWEEP_TYPES:
+        cells = []
+        for p in SWEEP_P:
+            vals = by.get((key, str(float(p))))
+            if not vals:
+                cells.append("failed")
+            else:
+                if len(vals) != 3:
+                    raise ValueError(f"{key} p={p}: {len(vals)} seeds")
+                cells.append(f"{st.mean(vals):.2f} $\\pm$ {st.pstdev(vals):.2f}")
+        lines.append(f"{label} & " + " & ".join(cells) + r" \\")
+    lines += [r"\midrule", f"No crossover ($p_{{\\mathrm{{c}}}} = 0$) & \\multicolumn{{5}}{{l}}{{{st.mean(base):.2f} $\\pm$ {st.pstdev(base):.2f}}} \\\\",
+              r"\bottomrule", r"\end{tabular}"]
+    write(out, "tab_crossover_sweep.tex", "\n".join(lines) + "\n")
+    return {"runs": len(rows) - len(base), "baseline_runs": len(base)}
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True)
@@ -396,6 +431,7 @@ def main(argv=None) -> None:
     lx = table_operators(out)
     table_cost(out, L)
     table_screening(out)
+    print("crossover sweep:", table_crossover_sweep(out))
     (out / "horizon_values.json").write_text(json.dumps(H, indent=2) + "\n", encoding="utf-8")
     print("wrote", sorted(p.name for p in out.iterdir()))
     print("LX crossover diagnostics:", lx)
