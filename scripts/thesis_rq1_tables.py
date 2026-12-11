@@ -6,6 +6,7 @@ Torch-free. Reads only stored artifacts:
   results/exact_replays/replay_20261008/replay_results.csv   replays
   thesis_results/datalab_raw/.../final_candidate.json  final masks and bit-widths
   results/sequential_search_runs.csv                  screening protocol
+  results/exact_lmeval/*/jobs/*/result.json           zero-shot accuracy
 
 Writes one .tex fragment per table/figure into --out (the thesis repository's
 generated/rq1 directory). Every number in the fragments comes from these files.
@@ -31,6 +32,9 @@ REPLAY = REPO_ROOT / "results/exact_replays/replay_20261008/replay_results.csv"
 REPLAY_125 = REPO_ROOT / "results/exact_replays/replay_depth125/replay_results.csv"
 LMEVAL = REPO_ROOT / "results/exact_lmeval/fullspace_lmeval/jobs"
 LMEVAL_IND = REPO_ROOT / "results/exact_lmeval/independent_lmeval/jobs"
+# Two-stage pipelines (own_MS*: effort-matched, own_SF*: screening mask) and removal rules.
+LMEVAL_SEQ = REPO_ROOT / "results/exact_lmeval/sequential_lmeval/jobs"
+LMEVAL_HEUR = REPO_ROOT / "results/exact_lmeval/heuristic_lmeval/jobs"
 LEDGER = REPO_ROOT / "thesis_results/fullspace_ledger.csv"
 SCREEN = REPO_ROOT / "results/sequential_search_runs.csv"
 SEEDS = (0, 1, 2)
@@ -273,7 +277,15 @@ LMEVAL_METHODS = (
     ("Joint search (J12)", 0.125, [f"own_J12s{i}" for i in SEEDS]),
     ("Independent composition", 0.125, [f"ind_DO12s{i}_QE2s{i}_shift" for i in SEEDS]),
     ("Joint search (E3)", 0.25, [f"own_E3s{i}" for i in SEEDS]),
+    ("Two-stage, effort-matched", 0.25, [f"own_MSs{i}" for i in SEEDS]),
+    ("Two-stage, screening mask", 0.25, [f"own_SFs{i}" for i in SEEDS]),
     ("Independent composition", 0.25, [f"ind_DO25s{i}_QE2s{i}_shift" for i in SEEDS]),
+    ("Block-influence mask", 0.25, ["h25_bi_score_nu"]),
+    ("Random mask 1", 0.25, ["h25_random_s0_nu"]),
+    ("Random mask 2", 0.25, ["h25_random_s1_nu"]),
+    ("Random mask 3", 0.25, ["h25_random_s2_nu"]),
+    ("Last sublayers", 0.25, ["h25_late_layer_nu"]),
+    ("Last sublayers before the final layer", 0.25, ["h25_late_layer_keep_last_nu"]),
 )
 LMEVAL_TASKS = ("arc_easy", "piqa", "winogrande")
 
@@ -282,7 +294,7 @@ def lmeval_scores():
     import json
 
     scores = {}
-    for path in [*LMEVAL.glob("*/result.json"), *LMEVAL_IND.glob("*/result.json")]:
+    for path in [p for d in (LMEVAL, LMEVAL_IND, LMEVAL_SEQ, LMEVAL_HEUR) for p in d.glob("*/result.json")]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("status") == "completed" and data["settings"]["limit"] is None:
             scores[path.parent.name] = data["scores"]
@@ -312,6 +324,101 @@ def table_lmeval(out):
     lines += [r"\bottomrule", r"\end{tabular}"]
     write(out, "tab_lmeval.tex", "\n".join(lines) + "\n")
     write(out, "lmeval_stderr_range.tex", f"{min(stderr):.1f}--{max(stderr):.1f}\n")
+
+
+SEQ_CONDITIONS = {
+    "E3": "E3_joint_s025_standard_g150",
+    "MS1": "matchedseq_depth_only_g50",      # stage 1: 16-bit depth-only search, protocol F, G = 50
+    "MS": "matchedseq_frozen_q100",          # stage 2: mask frozen, bit search at T, G = 100
+    "SF": "seq_depthfrozen_g150",            # screening-protocol mask frozen, bit search at T, G = 150
+}
+SCREEN_DEPTH_EVALS = 572  # 16-bit depth-only search of the screening protocol (G = 20, 16 offspring)
+
+
+def depth_stage_evaluations():
+    """Candidate evaluations of the 16-bit depth-only stage, from its generation logs.
+
+    Its run summaries do not record the effort; Equation (generation_cost) is applied
+    to the logged offspring and survivor counts of every generation.
+    """
+    totals = set()
+    for i in SEEDS:
+        log = (REPO_ROOT / "thesis_results/datalab_raw/fullspace_extensions/fullspace_matchedseq_d50_q100"
+               / f"depth_only_f_s025_g50_seed{i}/generation_log.csv")
+        rows = {int(r["generation"]): r for r in csv.DictReader(open(log, encoding="utf-8"))}
+        totals.add(sum(int(r["num_offspring"]) + sum(int(r[f"num_survivors_stage_{k}"]) for k in (1, 2, 3))
+                       for r in rows.values()))
+    if len(totals) != 1:
+        raise ValueError(f"depth-only stage: unequal effort over seeds {totals}")
+    return totals.pop()
+
+
+def table_sequential(out, ledger, replay):
+    """Structure-first sequential searches at the exact budget, s = 0.25 (Section 6.2)."""
+    scores = lmeval_scores()
+
+    def led(cond, key):
+        rows = sorted((r for r in ledger if r["condition"] == cond), key=lambda r: int(r["seed"]))
+        if [int(r["seed"]) for r in rows] != list(SEEDS):
+            raise ValueError(f"{cond}: expected seeds {SEEDS}")
+        return [float(r[key]) for r in rows]
+
+    def acc(ids):
+        return [100 * st.mean(scores[i][t]["score"] for t in LMEVAL_TASKS) for i in ids]
+
+    def evals(cond):
+        if cond == SEQ_CONDITIONS["MS1"]:
+            return depth_stage_evaluations()
+        values = led(cond, "candidate_evaluations")
+        if len(set(values)) != 1:
+            raise ValueError(f"{cond}: unequal effort over seeds")
+        return int(values[0])
+
+    e3, ms1, ms2, sf = (SEQ_CONDITIONS[k] for k in ("E3", "MS1", "MS", "SF"))
+    ind = [f"ind_DO25s{i}_QE2s{i}_shift" for i in SEEDS]
+    e2_evals = evals("E2_quant_only_g150")
+    rows = [
+        ("Joint search (E3)", thousands(evals(e3)),
+         led(e3, "wikitext2_ppl"), led(e3, "c4_ppl"), led(e3, "final_calibration_kl"), acc([f"own_E3s{i}" for i in SEEDS])),
+        ("Two-stage, effort-matched", f"{thousands(evals(ms1))} $+$ {thousands(evals(ms2))}",
+         led(ms2, "wikitext2_ppl"), led(ms2, "c4_ppl"), led(ms2, "final_calibration_kl"), acc([f"own_MSs{i}" for i in SEEDS])),
+        ("Two-stage, screening mask", f"{SCREEN_DEPTH_EVALS} $+$ {thousands(evals(sf))}",
+         led(sf, "wikitext2_ppl"), led(sf, "c4_ppl"), led(sf, "final_calibration_kl"), acc([f"own_SFs{i}" for i in SEEDS])),
+        ("Independent composition", f"{SCREEN_DEPTH_EVALS} $+$ {thousands(e2_evals)}",
+         replay_values(replay, ind, "wikitext2_ppl"), replay_values(replay, ind, "c4_ppl"),
+         replay_values(replay, ind, "calibration_kl"), acc(ind)),
+    ]
+    lines = [
+        r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
+        r"Method & Evaluations & WikiText-2 & C4 & Calib.\ KL & Acc.\ (\%) \\", r"\midrule",
+    ]
+    for label, ev, w2, c4, kl, a in rows:
+        lines.append(f"{label} & {ev} & {ms(w2)} & {ms(c4)} & {ms(kl, 3)} & {ms(a, 1)} \\\\")
+    lines += [r"\midrule", r"\multicolumn{6}{@{}l}{\emph{Masks with all active projections in 16-bit precision (not at $T$)}} \\"]
+    f16 = [
+        ("Joint search masks (E3)", replay_values(replay, [f"fp16_E3s{i}" for i in SEEDS], "wikitext2_ppl"),
+         replay_values(replay, [f"fp16_E3s{i}" for i in SEEDS], "c4_ppl"), replay_values(replay, [f"fp16_E3s{i}" for i in SEEDS], "calibration_kl")),
+        ("Effort-matched stage-1 masks", led(ms1, "wikitext2_ppl"), led(ms1, "c4_ppl"), led(ms1, "final_calibration_kl")),
+        ("Screening masks", replay_values(replay, [f"fp16_DO25s{i}" for i in SEEDS], "wikitext2_ppl"),
+         replay_values(replay, [f"fp16_DO25s{i}" for i in SEEDS], "c4_ppl"), replay_values(replay, [f"fp16_DO25s{i}" for i in SEEDS], "calibration_kl")),
+    ]
+    for label, w2, c4, kl in f16:
+        lines.append(f"{label} & -- & {ms(w2)} & {ms(c4)} & {ms(kl, 3)} & -- \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    write(out, "tab_sequential.tex", "\n".join(lines) + "\n")
+
+    seeds = [r"\begin{tabular}{@{}lrrrrrrrrr@{}}", r"\toprule",
+             r"& \multicolumn{3}{c}{WikiText-2} & \multicolumn{3}{c}{C4} & \multicolumn{3}{c}{Acc.\ (\%)} \\",
+             r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}",
+             r"Seed & Joint & Matched & Screen. & Joint & Matched & Screen. & Joint & Matched & Screen. \\", r"\midrule"]
+    w = [rows[0][2], rows[1][2], rows[2][2]]
+    c = [rows[0][3], rows[1][3], rows[2][3]]
+    a = [rows[0][5], rows[1][5], rows[2][5]]
+    for i in SEEDS:
+        seeds.append(f"{i} & " + " & ".join(num(v[i], 2) for v in w) + " & " + " & ".join(num(v[i], 2) for v in c)
+                     + " & " + " & ".join(num(v[i], 1) for v in a) + " \\\\")
+    seeds += [r"\bottomrule", r"\end{tabular}"]
+    write(out, "tab_sequential_seeds.tex", "\n".join(seeds) + "\n")
 
 
 def table_allocation_per_seed(out, replay):
@@ -430,6 +537,7 @@ def main(argv=None):
     figure_removals(out)
     table_screening(out)
     table_lmeval(out)
+    table_sequential(out, ledger, replay)
     print(f"wrote {sorted(p.name for p in out.iterdir())}")
 
 

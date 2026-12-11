@@ -32,21 +32,27 @@ RUNS = {
              "paper_matched/joint/joint_seed1_attempt3_resume_20260902"],
     "E3s2": ["paper_matched/joint/joint_seed2_attempt1_20260903"],
     **{f"IAs{i}": [f"fullspace_extensions/fullspace_joint_s025_ia_g150_seed{i}_attempt1"] for i in range(3)},
-    "DWs0": ["fullspace_extensions/fullspace_depthwarm_g150_seed0_attempt1"],
-    **{f"P4s{i}": [f"fullspace_extensions/fullspace_joint_s025_pop4_g150_seed{i}_attempt1"] for i in range(2)},
+    **{f"DWs{i}": [f"fullspace_extensions/fullspace_depthwarm_g150_seed{i}_attempt1"] for i in range(3)},
+    **{f"P4s{i}": [f"fullspace_extensions/fullspace_joint_s025_pop4_g150_seed{i}_attempt1"] for i in range(3)},
     "LXs0": ["fullspace_extensions/fullspace_joint_s025_localxover_pop4_g150_seed0_attempt1"],
+    **{f"AOs{i}": [f"fullspace_extensions/fullspace_joint_s025_activeonly_g150_seed{i}_attempt1"] for i in range(3)},
+    **{f"LBs{i}": [f"fullspace_extensions/fullspace_joint_s025_layerbundle_pop4_g150_seed{i}_attempt1"] for i in range(2)},
     **{f"J12s{i}": [f"fullspace_extensions/fullspace_joint_s0125_g150_seed{i}_attempt1"] for i in range(3)},
 }
 LEDGER_CONDITION = {
     "E3": "E3_joint_s025_standard_g150", "IA": "joint_s025_ia_g150", "DW": "depthwarm_g150",
     "P4": "joint_s025_pop4_g150", "LX": "joint_s025_localxover_pop4_g150", "J12": "joint_s0125_g150",
+    "AO": "joint_s025_activeonly_g150", "LB": "joint_s025_layerbundle_pop4_g150",
 }
 VARIANT_LABEL = {
     "E3": "Standard (E3)", "IA": "Interaction-aware (IA)", "DW": "Warm start (DW)",
-    "P4": "Population (P4)", "LX": "Crossover (LX)",
+    "P4": "Population (P4)", "LX": "Local-exchange crossover (LX)",
+    "AO": "Active-only mutation (AO)", "LB": "Layer-bundle crossover (LB)",
 }
+# Order of the variants in the tables: mutation, initialization, population, crossover.
+VARIANTS = ("E3", "AO", "IA", "DW", "P4", "LX", "LB")
 RESUMED = {"E3s1": "3 attempts", "P4s0": "resumed at $G = 18$"}
-SEEDS = {"E3": [0, 1, 2], "IA": [0, 1, 2], "DW": [0], "P4": [0, 1], "LX": [0]}
+SEEDS = {"E3": [0, 1, 2], "IA": [0, 1, 2], "DW": [0, 1, 2], "P4": [0, 1, 2], "LX": [0], "AO": [0, 1, 2], "LB": [0, 1]}
 
 
 def fmt(x, d=3):
@@ -113,7 +119,7 @@ def table_variants(out, L):
         r"& & & & & \multicolumn{2}{c}{Difference to E3} \\", r"\cmidrule(l){6-7}",
         r"Variant & Seed & WikiText-2 & C4 & Calib.\ KL & WikiText-2 & Calib.\ KL \\", r"\midrule",
     ]
-    for code in ("E3", "IA", "DW", "P4", "LX"):
+    for code in VARIANTS:
         seeds = SEEDS[code]
         for k, seed in enumerate(seeds):
             r = L[f"{code}s{seed}"]
@@ -134,9 +140,32 @@ def table_variants(out, L):
     write(out, "tab_variants.tex", "\n".join(lines) + "\n")
 
 
+def figure_variants(out, L):
+    """pgfplots dot plot: final WikiText-2 perplexity of every run, one row per variant.
+
+    The shaded band spans the three seeds of the standard search (E3)."""
+    order = list(reversed(VARIANTS))  # E3 at the top
+    e3 = [L[f"E3s{s}"]["w2"] for s in SEEDS["E3"]]
+    ticks = ",".join(str(i) for i in range(len(order)))
+    labels = ",".join(f"{{{VARIANT_LABEL[c]}}}" for c in order)
+    lines = [
+        "\\begin{axis}[rq2variants, ytick={%s}, yticklabels={%s}, ymin=-0.6, ymax=%s]" % (ticks, labels, len(order) - 0.4),
+        "  \\fill[thesisblue!12] (axis cs:%.4f,-0.6) rectangle (axis cs:%.4f,%s);" % (min(e3), max(e3), len(order) - 0.4),
+    ]
+    for i, code in enumerate(order):
+        vals = [L[f"{code}s{s}"]["w2"] for s in SEEDS[code]]
+        pts = " ".join(f"({v:.4f},{i})" for v in vals)
+        lines.append(f"  \\addplot[only marks, mark=*, mark size=1.8pt, thesisblue] coordinates {{{pts}}};")
+        lines.append(f"  \\addplot[only marks, mark=|, mark size=4pt, black, thick] coordinates {{({st.mean(vals):.4f},{i})}};")
+        note = f"{len(vals)} seeds" if len(vals) > 1 else "1 seed"
+        lines.append(f"  \\node[anchor=west, font=\\scriptsize, text=gray] at (axis cs:{max(vals) + 0.05:.4f},{i}) {{{note}}};")
+    lines.append("\\end{axis}")
+    write(out, "fig_variants.tex", "\n".join(lines) + "\n")
+
+
 def horizon_values(L):
     rows = {}
-    for label in [f"{c}s{s}" for c in ("E3", "IA", "DW", "P4", "LX") for s in SEEDS[c]] + ["J12s0", "J12s1", "J12s2"]:
+    for label in [f"{c}s{s}" for c in VARIANTS for s in SEEDS[c]] + ["J12s0", "J12s1", "J12s2"]:
         log = generation_rows(label)
         g21 = log[20]  # held-out diagnostics of generation 21 evaluate the best candidate after 20 generations
         rows[label] = {
@@ -154,7 +183,7 @@ def table_horizon(out, H):
         r"\cmidrule(lr){3-4}\cmidrule(l){5-6}",
         r"Variant & Seed & $G = 20$ & $G = 150$ & $G = 20$ & $G = 150$ \\", r"\midrule",
     ]
-    order = [("E3", SEEDS["E3"]), ("IA", SEEDS["IA"]), ("DW", [0]), ("P4", [0, 1]), ("LX", [0])]
+    order = [(c, SEEDS[c]) for c in VARIANTS]
     for code, seeds in order:
         for k, s in enumerate(seeds):
             h = H[f"{code}s{s}"]
@@ -171,12 +200,12 @@ def table_horizon(out, H):
 
 def figure_convergence(out, L):
     """pgfplots series: held-out WikiText-2 and best search fitness vs evaluated tokens."""
-    series = {"E3": SEEDS["E3"], "IA": SEEDS["IA"], "DW": [0], "P4": [0, 1], "LX": [0]}
+    series = {c: SEEDS[c] for c in ("E3", "IA", "DW", "P4", "LX")}
     style = {
         "E3": "thesisblue, thick", "IA": "thesisorange, thick", "DW": "thesisaqua, thick",
         "P4": "black!65, thick, densely dashed", "LX": "violet, thick, densely dotted",
     }
-    legend = {"E3": "E3 (3 seeds)", "IA": "IA (3 seeds)", "DW": "DW (seed 0)", "P4": "P4 (2 seeds)", "LX": "LX (seed 0)"}
+    legend = {c: f"{c} (3 seeds)" if len(series[c]) == 3 else f"{c} (seed 0)" for c in series}
     w2_parts, fit_parts = [], []
     for code, seeds in series.items():
         logs = {s: generation_rows(f"{code}s{s}") for s in seeds}
@@ -198,6 +227,12 @@ def figure_convergence(out, L):
     write(out, "fig_convergence_fitness.tex", "\n".join(fit_parts) + "\n")
 
 
+# All crossover children, with or without repair, are reported together as X.
+CROSSOVER_KIND = {k: "crossover" for k in ("local exchange crossover", "layer bundle crossover",
+                                           "layer bundle crossover + repair", "component crossover",
+                                           "component crossover + repair")}
+
+
 def operator_stats(label):
     rows = generation_rows(label)
     offspring, winners = Counter(), Counter()
@@ -206,8 +241,9 @@ def operator_stats(label):
     for r in rows:
         summary = json.loads(r["mutation_summary"])
         for kind, n in summary.get("generated_offspring_by_type", {}).items():
-            offspring[kind] += int(n)
-        winners[r["selected_parent_mutation_type"]] += 1
+            offspring[CROSSOVER_KIND.get(kind, kind)] += int(n)
+        winner = r["selected_parent_mutation_type"]
+        winners[CROSSOVER_KIND.get(winner, winner)] += 1
         replaced += r["accepted_parent_replacement"] == "True"
         diag = summary.get("crossover_diagnostics") or {}
         for key in ("crossover_offspring_attempted", "crossover_duplicates", "crossover_no_legal_exchange",
@@ -219,7 +255,7 @@ def operator_stats(label):
 
 def table_operators(out):
     """Offspring by type, origin of the best candidate, and LX diagnostics."""
-    kinds = ["depth", "quantization", "interaction_aware", "local exchange crossover"]
+    kinds = ["depth", "quantization", "interaction_aware", "crossover"]
     lines = [
         r"\begin{tabular}{@{}lrrrrrrrrr@{}}", r"\toprule",
         r"& \multicolumn{4}{c}{Offspring per generation} & \multicolumn{5}{c}{Origin of the best candidate (generations)} \\",
@@ -227,7 +263,7 @@ def table_operators(out):
         r"Run & S & Q & C & X & S & Q & C & X & kept \\",
         r"\midrule",
     ]
-    for label in ("E3s0", "E3s1", "E3s2", "IAs0", "IAs1", "IAs2", "DWs0", "P4s0", "P4s1", "LXs0"):
+    for label in [f"{c}s{s}" for c in VARIANTS for s in SEEDS[c]]:
         stats = operator_stats(label)
         n = stats["gens"]
         mix = [f"{stats['offspring'][k] / n:.0f}" if stats["offspring"][k] else "--" for k in kinds]
@@ -247,7 +283,7 @@ def table_cost(out, L):
         r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
         r"Variant & Seeds & Evaluations & Tokens & Search time (h) & h per $10^8$ tokens \\", r"\midrule",
     ]
-    for code in ("E3", "IA", "DW", "P4", "LX"):
+    for code in VARIANTS:
         seeds = SEEDS[code]
         hours = [operator_stats(f"{code}s{s}")["runtime_h"] for s in seeds]
         r = L[f"{code}s{seeds[0]}"]
@@ -353,6 +389,7 @@ def main(argv=None) -> None:
     out = Path(args.out)
     L = ledger()
     table_variants(out, L)
+    figure_variants(out, L)
     H = horizon_values(L)
     table_horizon(out, H)
     figure_convergence(out, L)

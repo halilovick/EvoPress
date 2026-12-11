@@ -30,6 +30,9 @@ from plan_exact_replays import FULLSPACE_CANDIDATES  # noqa: E402
 from src.exact_replay import load_final_candidate  # noqa: E402
 
 CONTRASTS = REPO / "results/exact_replays/replay_20261008/analysis/rq3_contrasts.csv"
+# Pooled shared-gene exchange minus deficit-matched null (Tier B, B2, B3; scripts/analyze_rq3_pooled.py).
+POOLED = REPO / "results/exact_replays/rq3_pooled_final_20261129"
+GROUP_LABEL = {"noIA": "Without IA models", "IA": "With an IA model", "all": "All"}
 ATTRIBUTION = REPO / "results/attribution"
 ATTN = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP = ("gate_proj", "up_proj", "down_proj")
@@ -164,6 +167,86 @@ def table_coupling(out: Path) -> list[dict]:
     return rows
 
 
+def pct(x: float, d: int = 1) -> str:
+    """Excess in log-perplexity as a percentage (0.01 log-PPL is about 1% perplexity)."""
+    return f"{100 * x:.{d}f}"
+
+
+def table_pooled_summary(out: Path) -> dict:
+    """Summary of the excess over the deficit-matched null, by group of model pairs."""
+    summary = json.loads((POOLED / "pooled_summary.json").read_text(encoding="utf-8"))
+    if summary["fallback_directions"]:
+        raise ValueError(f"directions with repair fallback: {summary['fallback_directions']}")
+    lines = [
+        r"\begin{tabular}{@{}llrrrrrr@{}}", r"\toprule",
+        r"& & & & \multicolumn{2}{c}{Mean $|$excess$|$} & \multicolumn{2}{c}{Directions within} \\",
+        r"\cmidrule(lr){5-6}\cmidrule(l){7-8}",
+        r"Metric & Model pairs & Dir. & Mean excess & Mean & 95\% upper & $\pm 0.01$ & $\pm 0.02$ \\", r"\midrule",
+    ]
+    for metric, mlabel, d in (("wikitext2_ppl", "WikiText-2 log-PPL", 4), ("calibration_kl", "Calibration KL", 4)):
+        for k, group in enumerate(("noIA", "IA", "all")):
+            g = summary[group][metric]
+            first = mlabel if k == 0 else ""
+            lines.append(
+                f"{first} & {GROUP_LABEL[group]} & {g['n_dirs']} & {signed(g['mean'], d)} & {g['mean_abs']:.{d}f} & "
+                f"{g['mean_abs_ci95_upper_pair']:.{d}f} & {g['dirs_within']['0.01']} & {g['dirs_within']['0.02']} \\\\")
+        lines.append(r"\addlinespace")
+    lines[-1] = r"\bottomrule"
+    lines.append(r"\end{tabular}")
+    write(out, "tab_pooled_summary.tex", "\n".join(lines) + "\n")
+    return {g: {m: summary[g][m] for m in ("wikitext2_ppl", "calibration_kl")} for g in ("noIA", "IA", "all")}
+
+
+def pooled_pairs() -> list[dict]:
+    """Both directions of every exchanged pair. Direction (A, B): mask of A with B's shared bit-widths."""
+    rows = list(csv.DictReader((POOLED / "pooled_directions.csv").open(encoding="utf-8")))
+    by = {(r["mask"], r["other"]): r for r in rows}
+    pairs = []
+    for a, b in sorted({tuple(sorted((r["mask"], r["other"]))) for r in rows}):
+        ab, ba = by[(a, b)], by[(b, a)]
+        if ab["group"] != ba["group"]:
+            raise ValueError(f"{a} x {b}: inconsistent groups")
+        pairs.append({
+            "a": a, "b": b, "group": ab["group"],
+            "w2_ab": float(ab["wikitext2_ppl_excess"]), "w2_ba": float(ba["wikitext2_ppl_excess"]),
+            "kl_ab": float(ab["calibration_kl_excess"]), "kl_ba": float(ba["calibration_kl_excess"]),
+        })
+    return pairs
+
+
+def figure_pooled_pairs(out: Path, pairs: list[dict]) -> None:
+    """Scatter of the two directions of each pair (WikiText-2 excess in %). A donor effect lies on y = -x."""
+    lines = []
+    for group, style, label in (("noIA", "thesisblue, mark=*, mark size=1.6pt", "without IA models"),
+                                ("IA", "thesisorange, mark=triangle*, mark size=2.2pt", "with an IA model")):
+        pts = " ".join(f"({100 * p['w2_ab']:.3f},{100 * p['w2_ba']:.3f})" for p in pairs if p["group"] == group)
+        lines.append(f"\\addplot[only marks, {style}] coordinates {{{pts}}};")
+        lines.append(f"\\addlegendentry{{{label} ({sum(p['group'] == group for p in pairs)} pairs)}}")
+    write(out, "fig_pooled_pairs.tex", "\n".join(lines) + "\n")
+
+
+def table_pooled_directions(out: Path, pairs: list[dict]) -> None:
+    """All exchanged pairs with both directions (appendix)."""
+    lines = [
+        r"\begin{tabular}{@{}llrrrrrr@{}}", r"\toprule",
+        r"& & \multicolumn{3}{c}{WikiText-2 log-PPL excess} & \multicolumn{3}{c}{Calibration KL excess} \\",
+        r"\cmidrule(lr){3-5}\cmidrule(l){6-8}",
+        r"Model $A$ & Model $B$ & $A \leftarrow B$ & $B \leftarrow A$ & Sum & $A \leftarrow B$ & $B \leftarrow A$ & Sum \\",
+        r"\midrule",
+    ]
+    for group in ("noIA", "IA"):
+        lines.append(f"\\multicolumn{{8}}{{@{{}}l}}{{\\emph{{{GROUP_LABEL[group]}}}}} \\\\")
+        for p in (p for p in pairs if p["group"] == group):
+            lines.append(
+                f"{p['a'][:-2]} s{p['a'][-1]} & {p['b'][:-2]} s{p['b'][-1]} & {signed(p['w2_ab'], 4)} & {signed(p['w2_ba'], 4)} & "
+                f"{signed(p['w2_ab'] + p['w2_ba'], 4)} & {signed(p['kl_ab'], 4)} & {signed(p['kl_ba'], 4)} & "
+                f"{signed(p['kl_ab'] + p['kl_ba'], 4)} \\\\")
+        lines.append(r"\addlinespace")
+    lines[-1] = r"\bottomrule"
+    lines.append(r"\end{tabular}")
+    write(out, "tab_pooled_directions.tex", "\n".join(lines) + "\n")
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True)
@@ -172,7 +255,12 @@ def main(argv=None) -> None:
     table_fullspace(out)
     screening = table_screening(out)
     coupling = table_coupling(out)
-    (out / "values.json").write_text(json.dumps({"screening": screening, "coupling": coupling}, indent=2) + "\n",
+    pooled = table_pooled_summary(out)
+    pairs = pooled_pairs()
+    figure_pooled_pairs(out, pairs)
+    table_pooled_directions(out, pairs)
+    (out / "values.json").write_text(json.dumps({"screening": screening, "coupling": coupling, "pooled": pooled},
+                                                indent=2) + "\n",
                                      encoding="utf-8")
     print("wrote", sorted(p.name for p in out.iterdir()))
 
