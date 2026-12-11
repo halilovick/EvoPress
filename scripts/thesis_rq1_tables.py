@@ -222,7 +222,7 @@ def table_baselines(out, ledger, replay):
         (0.125, "Block-influence mask", ["h12_bi_score_nu"]),
         (0.125, "Random masks (3)", [f"h12_random_s{i}_nu" for i in SEEDS]),
         (0.125, "Last sublayers", ["h12_late_layer_nu"]),
-        (0.125, "Last sublayers before the final layer", ["h12_late_layer_keep_last_nu"]),
+        (0.125, "Last sublayers, final layer kept", ["h12_late_layer_keep_last_nu"]),
         (0.25, "Joint search (E3)", [f"own_E3s{i}" for i in SEEDS]),
         (0.25, "Joint masks, E2 profile shifted", [f"att_E3s{i}_QE2s{i}_shift" for i in SEEDS]),
         (0.25, "Joint masks, near-uniform", [f"att_E3s{i}_nu" for i in SEEDS]),
@@ -231,7 +231,7 @@ def table_baselines(out, ledger, replay):
         (0.25, "Block-influence mask", ["h25_bi_score_nu"]),
         (0.25, "Random masks (3)", [f"h25_random_s{i}_nu" for i in SEEDS]),
         (0.25, "Last sublayers", ["h25_late_layer_nu"]),
-        (0.25, "Last sublayers before the final layer", ["h25_late_layer_keep_last_nu"]),
+        (0.25, "Last sublayers, final layer kept", ["h25_late_layer_keep_last_nu"]),
     ]
     lines = [
         r"\begin{tabular}{@{}>{\raggedright\arraybackslash}p{60mm}rrr@{}}", r"\toprule",
@@ -251,11 +251,11 @@ def table_baselines(out, ledger, replay):
         (0.125, "Joint masks (J12)", [f"fp16_J12s{i}" for i in SEEDS]),
         (0.125, "Depth-only masks", [f"fp16_DO12s{i}" for i in SEEDS]),
         (0.125, "Block-influence mask", ["fp16_h12_bi_score"]),
-        (0.125, "Last sublayers before the final layer", ["fp16_h12_late_layer_keep_last"]),
+        (0.125, "Last sublayers, final layer kept", ["fp16_h12_late_layer_keep_last"]),
         (0.25, "Joint masks (E3)", [f"fp16_E3s{i}" for i in SEEDS]),
         (0.25, "Depth-only masks", [f"fp16_DO25s{i}" for i in SEEDS]),
         (0.25, "Block-influence mask", ["fp16_h25_bi_score"]),
-        (0.25, "Last sublayers before the final layer", ["fp16_h25_late_layer_keep_last"]),
+        (0.25, "Last sublayers, final layer kept", ["fp16_h25_late_layer_keep_last"]),
     ]
     lines = [r"\begin{tabular}{@{}>{\raggedright\arraybackslash}p{60mm}rrr@{}}", r"\toprule",
              r"Mask (16-bit, not at $T$) & WikiText-2 & C4 & Calib.\ KL \\"]
@@ -285,7 +285,7 @@ LMEVAL_METHODS = (
     ("Random mask 2", 0.25, ["h25_random_s1_nu"]),
     ("Random mask 3", 0.25, ["h25_random_s2_nu"]),
     ("Last sublayers", 0.25, ["h25_late_layer_nu"]),
-    ("Last sublayers before the final layer", 0.25, ["h25_late_layer_keep_last_nu"]),
+    ("Last sublayers, final layer kept", 0.25, ["h25_late_layer_keep_last_nu"]),
 )
 LMEVAL_TASKS = ("arc_easy", "piqa", "winogrande")
 
