@@ -51,7 +51,6 @@ VARIANT_LABEL = {
 }
 # Order of the variants in the tables: mutation, initialization, population, crossover.
 VARIANTS = ("E3", "AO", "IA", "DW", "P4", "LX", "LB")
-RESUMED = {"E3s1": "3 attempts", "P4s0": "resumed at $G = 18$"}
 SEEDS = {"E3": [0, 1, 2], "IA": [0, 1, 2], "DW": [0, 1, 2], "P4": [0, 1, 2], "LX": [0], "AO": [0, 1, 2], "LB": [0, 1]}
 
 
@@ -278,6 +277,18 @@ def table_operators(out):
     return stats
 
 
+def resumed(label):
+    """True if the run was resumed from a checkpoint.
+
+    A run is resumed if it has several attempt directories (interrupted attempts
+    have no run summary) or if its final run summary records a resume generation.
+    """
+    if len(RUNS[label]) > 1:
+        return True
+    summary = json.loads((RAW / RUNS[label][-1] / "run_summary.json").read_text(encoding="utf-8"))
+    return int(summary["search_config"].get("resumed_from_generation") or 0) > 0
+
+
 def table_cost(out, L):
     lines = [
         r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
@@ -288,7 +299,7 @@ def table_cost(out, L):
         hours = [operator_stats(f"{code}s{s}")["runtime_h"] for s in seeds]
         r = L[f"{code}s{seeds[0]}"]
         per = [h / (L[f"{code}s{s}"]["tokens"] / 1e8) for h, s in zip(hours, seeds)]
-        hours_txt = ", ".join(f"{h:.1f}" + ("\\textsuperscript{a}" if f"{code}s{s}" in RESUMED else "")
+        hours_txt = ", ".join(f"{h:.1f}" + ("\\textsuperscript{a}" if resumed(f"{code}s{s}") else "")
                               for h, s in zip(hours, seeds))
         per_txt = f"{min(per):.1f}--{max(per):.1f}" if len(per) > 1 else f"{per[0]:.1f}"
         evals = f"{r['evals']:,}".replace(",", "{,}")

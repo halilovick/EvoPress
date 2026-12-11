@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import statistics as st
 import sys
 from pathlib import Path
@@ -339,15 +340,18 @@ def depth_stage_evaluations():
     """Candidate evaluations of the 16-bit depth-only stage, from its generation logs.
 
     Its run summaries do not record the effort; Equation (generation_cost) is applied
-    to the logged offspring and survivor counts of every generation.
+    to the logged offspring and survivor counts of every generation. The depth-only
+    program also evaluates its initial candidates once before the first generation
+    (the joint program skips this for a single initial candidate); they are counted.
     """
     totals = set()
     for i in SEEDS:
-        log = (REPO_ROOT / "thesis_results/datalab_raw/fullspace_extensions/fullspace_matchedseq_d50_q100"
-               / f"depth_only_f_s025_g50_seed{i}/generation_log.csv")
-        rows = {int(r["generation"]): r for r in csv.DictReader(open(log, encoding="utf-8"))}
-        totals.add(sum(int(r["num_offspring"]) + sum(int(r[f"num_survivors_stage_{k}"]) for k in (1, 2, 3))
-                       for r in rows.values()))
+        run = (REPO_ROOT / "thesis_results/datalab_raw/fullspace_extensions/fullspace_matchedseq_d50_q100"
+               / f"depth_only_f_s025_g50_seed{i}")
+        rows = {int(r["generation"]): r for r in csv.DictReader(open(run / "generation_log.csv", encoding="utf-8"))}
+        initial = int(json.loads((run / "run_summary.json").read_text(encoding="utf-8"))["search_config"]["initial_candidates"])
+        totals.add(initial + sum(int(r["num_offspring"]) + sum(int(r[f"num_survivors_stage_{k}"]) for k in (1, 2, 3))
+                                 for r in rows.values()))
     if len(totals) != 1:
         raise ValueError(f"depth-only stage: unequal effort over seeds {totals}")
     return totals.pop()
