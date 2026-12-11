@@ -1,0 +1,117 @@
+{
+  "details": {
+    "bits_sha256": "40025e9b194f7f824f10fda9938b52973cc7e404d1e70915328ffb3b6f2e9441",
+    "cost_bits": 26982023168,
+    "pre_repair_deficits": [
+      0,
+      0,
+      0
+    ],
+    "removed_attn": [
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28
+    ],
+    "removed_mlp": [
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "repair_changed_active_only": true,
+    "repair_changed_genes": 0,
+    "repair_changes": {},
+    "repair_levels_moved": 0
+  },
+  "job": {
+    "bits": {
+      "order": "spread",
+      "rule": "near_uniform"
+    },
+    "id": "h25_bi_score_nu",
+    "mask": {
+      "k_attn": 8,
+      "k_mlp": 8,
+      "rule": "bi_score",
+      "seed": 0
+    },
+    "precision": "quantized",
+    "purpose": "heuristic mask + near-uniform precision",
+    "removed": [
+      8,
+      8
+    ],
+    "repair": {
+      "scope": "none",
+      "seed": 0
+    },
+    "rq": "RQ1",
+    "static_deficits": [
+      0,
+      0,
+      0
+    ],
+    "tier": "L"
+  },
+  "scores": {
+    "arc_easy": {
+      "acc": 0.41414141414141414,
+      "acc_norm": 0.3952020202020202,
+      "acc_norm_stderr": 0.010031894052790978,
+      "acc_stderr": 0.010107387673002517,
+      "metric": "acc_norm",
+      "n_samples": 2376,
+      "score": 0.3952020202020202,
+      "stderr": 0.010031894052790978
+    },
+    "piqa": {
+      "acc": 0.6305767138193689,
+      "acc_norm": 0.6202393906420022,
+      "acc_norm_stderr": 0.01132348350471584,
+      "acc_stderr": 0.011260988628572338,
+      "metric": "acc_norm",
+      "n_samples": 1838,
+      "score": 0.6202393906420022,
+      "stderr": 0.01132348350471584
+    },
+    "winogrande": {
+      "acc": 0.5990528808208366,
+      "acc_norm": null,
+      "acc_norm_stderr": null,
+      "acc_stderr": 0.013773974554948021,
+      "metric": "acc",
+      "n_samples": 1267,
+      "score": 0.5990528808208366,
+      "stderr": 0.013773974554948021
+    }
+  },
+  "seconds": 237.61796522140503,
+  "settings": {
+    "attn_implementation": "sdpa",
+    "base_model": "mistralai/Mistral-7B-v0.3",
+    "batch_size": 4,
+    "dtype": "float16",
+    "limit": null,
+    "lm_eval_version": "0.4.13",
+    "num_fewshot": 0,
+    "quant_db": "/home/jovyan/evopress_quant_stage1_1gpu_diskspill_attempt3_20260819/Mistral-7B-v0.3/3bit",
+    "target_bitwidth": 3,
+    "tasks": [
+      "arc_easy",
+      "piqa",
+      "winogrande"
+    ],
+    "tokenizer": "mistralai/Mistral-7B-v0.3 (fast)"
+  },
+  "status": "completed",
+  "target_bits": 26982023168
+}
