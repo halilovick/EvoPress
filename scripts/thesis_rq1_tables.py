@@ -88,12 +88,22 @@ def write(out: Path, name: str, text: str):
 # ---------------------------------------------------------------------------
 
 
+def dense_metrics(ledger):
+    """WikiText-2 and C4 perplexity of the dense model (E0), as strings from the ledger.
+
+    The dense run summary records two decimals only; the strings keep that precision.
+    """
+    row = next(r for r in ledger if r["condition"] == "E0_dense")
+    return row["wikitext2_ppl"], row["c4_ppl"]
+
+
 def table_reference(out, ledger, replay):
     e2 = [r for r in ledger if r["condition"] == "E2_quant_only_g150"]
+    dense_w2, dense_c4 = dense_metrics(ledger)
     lines = [
         r"\begin{tabular}{@{}lrrr@{}}", r"\toprule",
         r"Model & WikiText-2 & C4 & Calib.\ KL \\", r"\midrule",
-        r"Dense, 16-bit (E0) & 4.83 & 7.71 & -- \\",
+        f"Dense, 16-bit (E0) & {dense_w2} & {dense_c4} & -- \\\\",
         f"Uniform 3-bit (E1) & {num(float(replay['own_uniform3']['wikitext2_ppl']), 3)} & "
         f"{num(float(replay['own_uniform3']['c4_ppl']), 3)} & {num(float(replay['own_uniform3']['calibration_kl']), 4)} \\\\",
     ]
@@ -139,9 +149,10 @@ def figure_sparsity(out, ledger, replay):
     """pgfplots: per-seed points and mean line for W2 and C4 against s."""
     rows = sparsity_rows(ledger, replay)
     searched = [rows[1], rows[2], rows[3]]
+    dense_w2, dense_c4 = (float(v) for v in dense_metrics(ledger))
     parts = []
-    for metric, idx, ymin, ymax, dense, uniform in (("WikiText-2", 2, 4, 10, 4.83, rows[0][2][0]),
-                                                    ("C4", 3, 7, 13.5, 7.71, rows[0][3][0])):
+    for metric, idx, ymin, ymax, dense, uniform in (("WikiText-2", 2, 4, 10, dense_w2, rows[0][2][0]),
+                                                    ("C4", 3, 7, 13.5, dense_c4, rows[0][3][0])):
         points = " ".join(f"({s:g},{v:.4f})" for s, _, *vals in searched for v in vals[idx - 2])
         means = " ".join(f"({s:g},{st.mean(vals[idx - 2]):.4f})" for s, _, *vals in searched)
         parts.append(
@@ -159,11 +170,12 @@ def figure_sparsity(out, ledger, replay):
 def table_decomposition(out, ledger, replay):
     e2 = ledger_values(ledger, "E2_quant_only_g150", "wikitext2_ppl")
     e2c = ledger_values(ledger, "E2_quant_only_g150", "c4_ppl")
-    rows = [(0.0, 4.83, 7.71, 4.83, 7.71, st.mean(e2), st.mean(e2c))]
+    dw, dc = (float(v) for v in dense_metrics(ledger))
+    rows = [(0.0, dw, dc, dw, dc, st.mean(e2), st.mean(e2c))]
     for s, fam, cond in ((0.125, "J12", "joint_s0125_g150"), (0.25, "E3", "E3_joint_s025_standard_g150")):
         f16w = replay_values(replay, [f"fp16_{fam}s{i}" for i in SEEDS], "wikitext2_ppl")
         f16c = replay_values(replay, [f"fp16_{fam}s{i}" for i in SEEDS], "c4_ppl")
-        rows.append((s, 4.83, 7.71, st.mean(f16w), st.mean(f16c),
+        rows.append((s, dw, dc, st.mean(f16w), st.mean(f16c),
                      st.mean(ledger_values(ledger, cond, "wikitext2_ppl")), st.mean(ledger_values(ledger, cond, "c4_ppl"))))
     lines = [
         r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
