@@ -71,8 +71,12 @@ def write(out, name, text):
 
 
 def last_generation_row(run_dir):
-    rows = list(csv.DictReader(open(run_dir / "generation_log.csv", encoding="utf-8")))
-    return max(rows, key=lambda r: int(r["generation"]))
+    """Row of the last generation; if a generation is logged twice, the later row wins
+    (as in thesis_rq2_tables.generation_rows)."""
+    by_gen = {}
+    for row in csv.DictReader(open(run_dir / "generation_log.csv", encoding="utf-8")):
+        by_gen[int(row["generation"])] = row
+    return by_gen[max(by_gen)]
 
 
 def generation_effort(run_dir, initial_evaluations, initial_tokens):
